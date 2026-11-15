@@ -75,8 +75,8 @@ public class EventsTests
 
         EntityEvent<EventOrder, EventParameters> entityEvent = new(
             new EntityCondition(_world).With<Position>());
-        entityEvent.RegisterHandler(AddOne, EventOrder.Main);
-        entityEvent.RegisterHandler(AddTen, EventOrder.Main,
+        entityEvent.RegisterHandler("AddOne", AddOne, EventOrder.Main);
+        entityEvent.RegisterHandler("AddTen", AddTen, EventOrder.Main,
             filter: new EntityCondition(_world).Without<Velocity>());
 
         EventParameters parameters = new() { Calls = [] };
@@ -97,9 +97,9 @@ public class EventsTests
     {
         Entity entity = _world.Entities.Create();
         EntityEvent<EventOrder, EventParameters> entityEvent = new();
-        entityEvent.RegisterHandler(AddOneAndRecord, EventOrder.Main, sequence: 10);
-        entityEvent.RegisterHandler(AddTenAndRecord, EventOrder.Before);
-        entityEvent.RegisterHandler(AddHundredAndRecord, EventOrder.Main, sequence: 0);
+        entityEvent.RegisterHandler("AddOne", AddOneAndRecord, EventOrder.Main, sequence: 10);
+        entityEvent.RegisterHandler("AddTen", AddTenAndRecord, EventOrder.Before);
+        entityEvent.RegisterHandler("AddHundred", AddHundredAndRecord, EventOrder.Main, sequence: 0);
 
         EventParameters parameters = new() { Calls = [] };
         entityEvent.Fire(entity, ref parameters);
@@ -115,9 +115,9 @@ public class EventsTests
     public void OrderedEvent_ShouldRunHandlersByOrderAndSequence()
     {
         OrderedEvent<EventOrder, OrderedParameters> orderedEvent = new();
-        orderedEvent.RegisterHandler(RecordFirst, EventOrder.After);
-        orderedEvent.RegisterHandler(RecordSecond, EventOrder.Before, 5);
-        orderedEvent.RegisterHandler(RecordThird, EventOrder.Before, 0);
+        orderedEvent.RegisterHandler("RecordFirst", RecordFirst, EventOrder.After);
+        orderedEvent.RegisterHandler("RecordSecond", RecordSecond, EventOrder.Before, 5);
+        orderedEvent.RegisterHandler("RecordThird", RecordThird, EventOrder.Before, 0);
 
         OrderedParameters parameters = new() { Calls = [] };
         orderedEvent.Fire(ref parameters);
@@ -125,54 +125,46 @@ public class EventsTests
         Assert.That(parameters.Calls, Is.EqualTo(["third", "second", "first"]));
     }
 
-    private static ref EventParameters AddOne(Entity entity, ref EventParameters parameters)
+    private static void AddOne(Entity entity, ref EventParameters parameters)
     {
         parameters.Value += 1;
-        return ref parameters;
     }
 
-    private static ref EventParameters AddTen(Entity entity, ref EventParameters parameters)
+    private static void AddTen(Entity entity, ref EventParameters parameters)
     {
         parameters.Value += 10;
-        return ref parameters;
     }
 
-    private static ref EventParameters AddOneAndRecord(Entity entity, ref EventParameters parameters)
+    private static void AddOneAndRecord(Entity entity, ref EventParameters parameters)
     {
         parameters.Value += 1;
         parameters.Calls.Add("one");
-        return ref parameters;
     }
 
-    private static ref EventParameters AddTenAndRecord(Entity entity, ref EventParameters parameters)
+    private static void AddTenAndRecord(Entity entity, ref EventParameters parameters)
     {
         parameters.Value += 10;
         parameters.Calls.Add("ten");
-        return ref parameters;
     }
 
-    private static ref EventParameters AddHundredAndRecord(Entity entity, ref EventParameters parameters)
+    private static void AddHundredAndRecord(Entity entity, ref EventParameters parameters)
     {
         parameters.Value += 100;
         parameters.Calls.Add("hundred");
-        return ref parameters;
     }
 
-    private static ref OrderedParameters RecordFirst(ref OrderedParameters parameters)
+    private static void RecordFirst(ref OrderedParameters parameters)
     {
         parameters.Calls.Add("first");
-        return ref parameters;
     }
 
-    private static ref OrderedParameters RecordSecond(ref OrderedParameters parameters)
+    private static void RecordSecond(ref OrderedParameters parameters)
     {
         parameters.Calls.Add("second");
-        return ref parameters;
     }
 
-    private static ref OrderedParameters RecordThird(ref OrderedParameters parameters)
+    private static void RecordThird(ref OrderedParameters parameters)
     {
         parameters.Calls.Add("third");
-        return ref parameters;
     }
 }

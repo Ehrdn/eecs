@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.Reflection.Metadata;
 using EECS.Core.Components;
 
@@ -89,12 +90,12 @@ public class EntityEvent<OrderEnum, EventParam>
     where EventParam : struct
 {
     public readonly int OrderCount;
-    public delegate ref EventParam EntityEventHandler(Entity entity, ref EventParam evParams);
+    public delegate void EntityEventHandler(Entity entity, ref EventParam evParams);
     
     /// <summary>
-    /// Usage _handlers[order][sequence][sameSequenceEventIndex]
+    /// Usage _handlers[order][sequence], then foreach loop to ensure event execution order or use [sameSequenceEventName] to get a specific handler.
     /// </summary>
-    private readonly SortedDictionary<int, List<Tuple<EntityCondition?, EntityEventHandler>>>[] _handlers;
+    private readonly SortedDictionary<int, SortedDictionary<string, Tuple<EntityCondition?, EntityEventHandler>>>[] _handlers;
 
     /// <summary>
     /// This is the condition an entity must satisfy in order for the EntityEvent to be fired upon it.
@@ -105,19 +106,19 @@ public class EntityEvent<OrderEnum, EventParam>
     public EntityEvent(EntityCondition? eventFilter = null)
     {
         OrderCount = Enum.GetNames(typeof(OrderEnum)).Length;
-        _handlers = new SortedDictionary<int, List<Tuple<EntityCondition?, EntityEventHandler>>>[OrderCount];
+        _handlers = new SortedDictionary<int, SortedDictionary<string, Tuple<EntityCondition?, EntityEventHandler>>>[OrderCount];
         for(int i = 0; i < OrderCount; i++)
             _handlers[i] = new();
         EventFilter = eventFilter;
     }
 
-    // O(n).
-    public void RegisterHandler(EntityEventHandler handler, OrderEnum order, EntityCondition? filter = null, int sequence = 0)
+    // O(1) now.
+    public void RegisterHandler(string handlerName, EntityEventHandler handler, OrderEnum order, EntityCondition? filter = null, int sequence = 0)
     {
         int iorder = order.GetHashCode();
         if(!_handlers[iorder].ContainsKey(sequence))
-            _handlers[iorder].Add(sequence, new List<Tuple<EntityCondition?, EntityEventHandler>>());
-        _handlers[iorder][sequence].Add(new Tuple<EntityCondition?, EntityEventHandler>(filter,handler));
+            _handlers[iorder].Add(sequence, new SortedDictionary<string, Tuple<EntityCondition?, EntityEventHandler>>());
+        _handlers[iorder][sequence].Add(handlerName, new Tuple<EntityCondition?, EntityEventHandler>(filter,handler));
     }
 
     public void Fire(Entity entity, ref EventParam evParams)
@@ -128,8 +129,9 @@ public class EntityEvent<OrderEnum, EventParam>
         {
             foreach(var kv in _handlers[order])
             {
-                foreach(var filterHandlerTuple in kv.Value)
+                foreach(var filterHandlerKv in kv.Value)
                 {
+                    var filterHandlerTuple = filterHandlerKv.Value;
                     EntityCondition? filter = filterHandlerTuple.Item1;
                     if(filter != null
                     && !filter.Satisfied(entity))
@@ -147,28 +149,28 @@ public class OrderedEvent<OrderEnum, EventParam>
     where EventParam : struct
 {
     public readonly int OrderCount;
-    public delegate ref EventParam OrderedEventHandler(ref EventParam evParams);
+    public delegate void OrderedEventHandler(ref EventParam evParams);
     
     /// <summary>
     /// Usage: _handlers[order][sequence][sameSequenceEventIndex]
     /// </summary>
-    private readonly SortedDictionary<int, List<OrderedEventHandler>>[] _handlers;
+    private readonly SortedDictionary<int, SortedDictionary<string, OrderedEventHandler>>[] _handlers;
 
     public OrderedEvent()
     {
         OrderCount = Enum.GetNames(typeof(OrderEnum)).Length;
-        _handlers = new SortedDictionary<int, List<OrderedEventHandler>>[OrderCount];
+        _handlers = new SortedDictionary<int, SortedDictionary<string, OrderedEventHandler>>[OrderCount];
         for(int i = 0; i < OrderCount; i++)
             _handlers[i] = new();
     }
 
-    // O(n).
-    public void RegisterHandler(OrderedEventHandler handler, OrderEnum order, int sequence = 0)
+    // O(1).
+    public void RegisterHandler(string handlerName, OrderedEventHandler handler, OrderEnum order, int sequence = 0)
     {
         int iorder = order.GetHashCode();
         if(!_handlers[iorder].ContainsKey(sequence))
-            _handlers[iorder].Add(sequence, new List<OrderedEventHandler>());
-        _handlers[iorder][sequence].Add(handler);
+            _handlers[iorder].Add(sequence, new SortedDictionary<string, OrderedEventHandler>());
+        _handlers[iorder][sequence].Add(handlerName, handler);
     }
 
     public void Fire(ref EventParam evParams)
@@ -177,8 +179,8 @@ public class OrderedEvent<OrderEnum, EventParam>
         {
             foreach(var kv in _handlers[order])
             {
-                foreach(var handler in kv.Value)
-                    handler(ref evParams);
+                foreach(var handlerKv in kv.Value)
+                    handlerKv.Value(ref evParams);
             }
         }
     }
