@@ -5,46 +5,40 @@ using EECS.Core.Components;
 namespace EECS.Core.Events;
 
 /// <summary>
-/// Instance of this class describes a condition a entity might or might not satisfy.
+/// Instance of this class describes a condition an entity might or might not satisfy.
 /// </summary>
 public class EntityCondition
 {
-    public readonly World OfWorld;
-    public readonly ComponentsManager _components;
     private readonly List<int> _withTypes;
     private readonly List<int> _withoutTypes;
 
-    private readonly List<IComponentPool> _withPools;
-    private readonly List<IComponentPool> _withoutPools;
+    /// <summary>
+    /// Optional custom check evaluated along with the component conditions.
+    /// It receives the world passed to <see cref="EntityEvent{TOrderEnum, TEventParam}.Fire"/> and the entity being checked.
+    /// When null, the custom check passes.
+    /// </summary>
+    public EntityCheck? Check;
 
-    public Predicate<Entity>? ConditionPredicate;
-
-    public EntityCondition(World world, Predicate<Entity>? conditionPredicate = null)
+    public EntityCondition(EntityCheck? check = null)
     {
-        OfWorld = world;
-        _components = world.Components;
-        
         _withTypes = new();
         _withoutTypes = new();
-        
-        _withPools = new();
-        _withoutPools = new();
 
-        ConditionPredicate = conditionPredicate;
+        Check = check;
     }
 
-    public bool Satisfied(Entity entity)
+    public bool Satisfied(World world, Entity entity)
     {
         for(int i = 0; i < _withTypes.Count; i++)
-            if(!_withPools[i].EntityHasComponent(entity))
+            if(!world.Components.GetSet(_withTypes[i]).EntityHasComponent(entity))
                 return false;
 
         for(int i = 0; i < _withoutTypes.Count; i++)
-            if(_withoutPools[i].EntityHasComponent(entity))
+            if(world.Components.GetSet(_withoutTypes[i]).EntityHasComponent(entity))
                 return false;
 
-        if(ConditionPredicate is null
-        || ConditionPredicate(entity))
+        if(Check is null
+        || Check(world, entity))
             return true;
         
         return false;
@@ -54,7 +48,6 @@ public class EntityCondition
     {
         int compID = ComponentsManager.ComponentIDByType[componentType];
         _withTypes.Add(compID);
-        _withPools.Add(_components.GetSet(compID));
 
         return this;
     }
@@ -68,7 +61,6 @@ public class EntityCondition
     {
         int compID = ComponentsManager.ComponentIDByType[componentType];
         _withoutTypes.Add(compID);
-        _withoutPools.Add(_components.GetSet(compID));
 
         return this;
     }
@@ -78,6 +70,12 @@ public class EntityCondition
         return Without(typeof(T));
     }
 }
+
+/// <summary>
+/// Custom check evaluated by an <see cref="EntityCondition"/>.
+/// It receives the world passed to <see cref="EntityEvent{TOrderEnum, TEventParam}.Fire"/> along with the entity being checked.
+/// </summary>
+public delegate bool EntityCheck(World world, Entity entity);
 
 /// <summary>
 /// Events that are fired per entity basis.
@@ -90,7 +88,7 @@ public class EntityEvent<OrderEnum, EventParam>
     where EventParam : struct
 {
     public readonly int OrderCount;
-    public delegate void EntityEventHandler(Entity entity, ref EventParam evParams);
+    public delegate void EntityEventHandler(World world, Entity entity, ref EventParam evParams);
     
     /// <summary>
     /// Usage _handlers[order][sequence], then foreach loop to ensure event execution order or use [sameSequenceEventName] to get a specific handler.
@@ -99,7 +97,7 @@ public class EntityEvent<OrderEnum, EventParam>
 
     /// <summary>
     /// This is the condition an entity must satisfy in order for the EntityEvent to be fired upon it.
-    /// This applies to all entities, to filter out entities per handler basis, use the filter parameter in <see cref="RegisterHandler"/>
+    /// This applies to all entities and is evaluated against the world passed to <see cref="Fire"/>. To filter out entities per handler basis, use the filter parameter in <see cref="RegisterHandler"/>
     /// </summary>
     public EntityCondition? EventFilter;
 
@@ -112,7 +110,14 @@ public class EntityEvent<OrderEnum, EventParam>
         EventFilter = eventFilter;
     }
 
-    // O(1) now.
+    /// <summary>
+    /// Registers a handler to this event.
+    /// </summary>
+    /// <param name="handlerName">Name of the handler. Affects order of execution if multiple handlers are registered at the same order and sequence.</param>
+    /// <param name="handler">Use <see cref="EntityEventHandler"/> to register.</param>
+    /// <param name="order">The order in which the handler should be executed.</param>
+    /// <param name="filter">An optional condition that must be satisfied for the handler to be executed.</param>
+    /// <param name="sequence">The sequence within the order in which the handler should be executed.</param>
     public void RegisterHandler(string handlerName, EntityEventHandler handler, OrderEnum order, EntityCondition? filter = null, int sequence = 0)
     {
         int iorder = order.GetHashCode();
@@ -121,9 +126,12 @@ public class EntityEvent<OrderEnum, EventParam>
         _handlers[iorder][sequence].Add(handlerName, new Tuple<EntityCondition?, EntityEventHandler>(filter,handler));
     }
 
-    public void Fire(Entity entity, ref EventParam evParams)
+    public void Fire(World world, Entity entity, ref EventParam evParams)
     {
-        if(EventFilter != null && !EventFilter.Satisfied(entity))
+        if(!world.Entities.IsAlive(entity))
+            throw new InvalidOperationException($"{entity} does not belong to world {world.ID}.");
+
+        if(EventFilter != null && !EventFilter.Satisfied(world, entity))
             return;
         for(int order = 0; order < _handlers.Length; order++)
         {
@@ -134,10 +142,10 @@ public class EntityEvent<OrderEnum, EventParam>
                     var filterHandlerTuple = filterHandlerKv.Value;
                     EntityCondition? filter = filterHandlerTuple.Item1;
                     if(filter != null
-                    && !filter.Satisfied(entity))
+                    && !filter.Satisfied(world, entity))
                         continue;
                     EntityEventHandler handler = filterHandlerTuple.Item2;
-                    handler(entity, ref evParams);
+                    handler(world, entity, ref evParams);
                 }
             }
         }
